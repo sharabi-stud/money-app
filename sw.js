@@ -1,5 +1,5 @@
 // הכסף שלי: keeps the app openable without internet.
-const CACHE='money-v2';
+const CACHE='money-v3';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const FBV='https://www.gstatic.com/firebasejs/11.10.0/';
 const LIBS=['firebase-app.js','firebase-auth.js','firebase-firestore.js'].map(f=>FBV+f);

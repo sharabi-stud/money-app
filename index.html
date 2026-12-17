@@ -149,6 +149,7 @@ input,select{font:16px Heebo,sans-serif;color:var(--ink);background:var(--bg);bo
 .rrow .rk{font-weight:500;overflow-wrap:anywhere}.rrow select{min-height:36px;font-size:14px;padding:0 6px}
 .rsg{margin:0}.rsg button{min-width:0;min-height:36px;font-size:13px;padding:0 10px}.rsg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .rrow .x button{border:0;min-height:36px;width:36px;padding:0;color:var(--mute);background:none}
+.pvcat{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pvcat .rsg button{min-height:32px}
 .pv tr.need td{background:light-dark(#fff3b8,#3a3210)}
 .askn{background:light-dark(#fff3b8,#3a3210);padding:8px 12px;border-radius:8px;margin-block:8px;font-size:14px}
 @media(max-width:600px){.rrow{grid-template-columns:minmax(0,1fr) auto;}.rrow select{grid-column:1/-1;grid-row:2}.rrow .rsg{grid-row:3;grid-column:1/-1}}
@@ -534,7 +535,7 @@ function parseRows(rows){
     if(deb>=0||cre>=0){const d=num(r[deb]),c=num(r[cre]);if(d>0){type='out';amount=d}else if(c>0){type='in';amount=c}else continue}
     else{const a=num(r[aC]);if(a===0)out.zero++;if(!a||isNaN(a))continue;type=a<0?'in':'out';amount=Math.abs(a)}
     const note=clean(r[nC]);amount=Math.round(amount*100)/100;
-    out.push({type,amount,date,note,cat:guess(note,type,amount),need:askFor(note,type,amount)});
+    {const cat=guess(note,type,amount);out.push({type,amount,date,note,cat,need:askFor(note,type,amount)||cat==='other'||cat==='otherin'})}
   }
   return out;
 }
@@ -591,16 +592,17 @@ function renderPV(){
   if(!PV.length&&PV.zero){o.innerHTML=`<div class="empty">בקובץ יש ${PV.zero} עסקאות, אבל כל הסכומים בו הם 0, כך שאין מה לייבא. נסו לייצא שוב מאתר חברת האשראי, למשל מהפירוט של חודש חיוב אחד, ולוודא שבקובץ רואים את הסכומים.</div>`;return}
   if(!PV.length){o.innerHTML='<div class="empty">לא מצאתי בקובץ טבלת תנועות עם תאריך וסכום. אם זה פירוט מהבנק או מהאשראי, ספרו לי מאיזה מקום הוא ואתאים את הקריאה.</div>';return}
   const sel=PV.filter(t=>t.on),dups=PV.filter(t=>t.dup).length,so=sel.reduce((a,t)=>a+(t.type==='out'?t.amount:0),0),open=sel.filter(t=>t.need&&!t.custom).length;
-  o.innerHTML=`<div class="pvbar"><span><b>${PV.length}</b> תנועות בקובץ${dups?` · ${dups} כבר קיימות ולא סומנו`:''} · סומנו ${sel.length} (הוצאות ${ils(so)})</span><span style="display:flex;gap:8px"><button type="button" id="pvCancel">ביטול</button><button type="button" class="primary" id="pvGo" ${sel.length&&!open?'':'disabled'}>ייבוא ${sel.length} תנועות</button></span></div>${open?`<div class="askn">יש ${open} תנועות שצריך לבחור להן קטגוריה בעצמך (מסומנות בצהוב), למשל העברות בביט. אחרי שתבחר, אפשר לייבא.</div>`:''}
-  <div class="scroll" style="max-height:440px;overflow-y:auto"><table class="pv"><thead><tr><th></th><th>תאריך</th><th>בית עסק</th><th>סכום</th><th>קטגוריה</th></tr></thead><tbody>${PV.map((t,i)=>`<tr class="${t.dup?'dup':''}${t.need&&!t.custom&&t.on?' need':''}"><td><input type="checkbox" data-pv="${i}" ${t.on?'checked':''} aria-label="לייבא"></td><td style="white-space:nowrap">${+t.date.slice(8)}.${+t.date.slice(5,7)}.${t.date.slice(2,4)}</td><td>${esc(t.note)||'—'}${t.dup?' <small>(קיים)</small>':''}</td><td class="num" style="color:${t.type==='in'?'var(--in)':'inherit'}">${t.type==='in'?'+':''}${ils(t.amount)}</td><td><select data-pvc="${i}" aria-label="קטגוריה">${t.need&&!t.custom?'<option value="" selected disabled>בחר קטגוריה…</option>':''}${(t.type==='out'?OUT:IN).map(([k,n])=>`<option value="${k}" ${k===t.cat&&!(t.need&&!t.custom)?'selected':''}>${n}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+  o.innerHTML=`<div class="pvbar"><span><b>${PV.length}</b> תנועות בקובץ${dups?` · ${dups} כבר קיימות ולא סומנו`:''} · סומנו ${sel.length} (הוצאות ${ils(so)})</span><span style="display:flex;gap:8px"><button type="button" id="pvCancel">ביטול</button><button type="button" class="primary" id="pvGo" ${sel.length&&!open?'':'disabled'}>ייבוא ${sel.length} תנועות</button></span></div>${open?`<div class="askn">יש ${open} תנועות שהאפליקציה לא זיהתה (מסומנות בצהוב). בחר לכל אחת קטגוריה, וליד הבחירה החלט: <b>רק הפעם</b>, או <b>תמיד</b> כדי שבפעם הבאה זה יסווג לבד.</div>`:''}
+  <div class="scroll" style="max-height:440px;overflow-y:auto"><table class="pv"><thead><tr><th></th><th>תאריך</th><th>בית עסק</th><th>סכום</th><th>קטגוריה</th></tr></thead><tbody>${PV.map((t,i)=>`<tr class="${t.dup?'dup':''}${t.need&&!t.custom&&t.on?' need':''}"><td><input type="checkbox" data-pv="${i}" ${t.on?'checked':''} aria-label="לייבא"></td><td style="white-space:nowrap">${+t.date.slice(8)}.${+t.date.slice(5,7)}.${t.date.slice(2,4)}</td><td>${esc(t.note)||'—'}${t.dup?' <small>(קיים)</small>':''}</td><td class="num" style="color:${t.type==='in'?'var(--in)':'inherit'}">${t.type==='in'?'+':''}${ils(t.amount)}</td><td><div class="pvcat"><select data-pvc="${i}" aria-label="קטגוריה">${t.need&&!t.custom?'<option value="" selected disabled>בחר קטגוריה…</option>':''}${(t.type==='out'?OUT:IN).map(([k,n])=>`<option value="${k}" ${k===t.cat&&!(t.need&&!t.custom)?'selected':''}>${n}</option>`).join('')}</select>${t.need?`<span class="seg rsg"><button type="button" data-pva="${i}" data-v="0" aria-pressed="${!t.always}">רק הפעם</button><button type="button" data-pva="${i}" data-v="1" aria-pressed="${!!t.always}">תמיד</button></span>`:''}</div></td></tr>`).join('')}</tbody></table></div>`;
   $('pvCancel').onclick=()=>{PV=[];$('impFile').value='';$('impOut').innerHTML='<div class="empty">כאן תופיע תצוגה מקדימה של התנועות מהקובץ לפני שהן נשמרות.</div>'};
   $('pvGo').onclick=async()=>{if(!api)return;const go=PV.filter(t=>t.on);$('pvGo').disabled=true;let ok=0;
     for(const t of go){try{await api.add('tx',{type:t.type,amount:t.amount,cat:t.cat,note:t.note,date:t.date,ts:Date.now()+ok,src:'import'});ok++}catch(e){}}
-    const seen=new Set();for(const t of go)if(t.custom&&!t.need&&!seen.has(rkey(t.note,t.amount))){seen.add(rkey(t.note,t.amount));await learn(t.note,t.type,t.cat,t.amount)}
+    const seen=new Set();for(const t of go){const k=rkey(t.note,t.amount);if(!k||seen.has(k))continue;if(t.need&&t.always){seen.add(k);await learn(t.note,t.type,t.cat,t.amount,false)}else if(t.custom&&!t.need){seen.add(k);await learn(t.note,t.type,t.cat,t.amount)}}
     PV=[];$('impFile').value='';$('impOut').innerHTML=`<div class="empty">יובאו ${ok} תנועות${ok<go.length?`, ${go.length-ok} נכשלו`:''}.</div>`;
     const last=go.map(t=>t.date).sort().pop();if(last){S.month=ymOf(last);render()}toast('יובאו '+ok+' תנועות')};
 }
 $('rules').addEventListener('change',e=>{const id=e.target.dataset.rcat;if(!id)return;const r=S.rules.get(id);if(r&&api)api.set('rules',id,{...r,cat:e.target.value})});
+$('impOut').addEventListener('click',e=>{const b=e.target.closest('button[data-pva]');if(!b)return;const t=PV[+b.dataset.pva];if(t){t.always=b.dataset.v==='1';renderPV()}});
 $('impOut').addEventListener('change',e=>{const d=e.target.dataset;if(d.pv!==undefined){PV[+d.pv].on=e.target.checked;renderPV()}if(d.pvc!==undefined){const t=PV[+d.pvc],was=t.need&&!t.custom;t.cat=e.target.value;t.custom=1;if(was)renderPV()}});
 $('impFile').addEventListener('change',e=>{const f=e.target.files[0];if(f)readFile(f)});
 const dr=$('drop');
