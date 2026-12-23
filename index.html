@@ -554,7 +554,7 @@ function impRow({type,amount,date,cur,note}){amount=r2(amount);const cat=guess(n
 function parseRows(rows){
   let h=-1;for(let i=0;i<Math.min(rows.length,40);i++){const r=rows[i].map(c=>String(c??''));if(r.some(c=>/תאריך|date/i.test(c))&&r.some(c=>/סכום|חובה|זכות|חיוב|amount/i.test(c))){h=i;break}}
   if(h<0)return[];
-  const hd=rows[h].map(c=>String(c??'').trim()),col=re=>hd.findIndex(c=>re.test(c));
+  const hd=rows[h].map(c=>String(c??'').replace(/\s+/g,' ').trim()),col=re=>hd.findIndex(c=>re.test(c));
   let dC=col(/תאריך עסקה|תאריך רכישה/);if(dC<0)dC=col(/תאריך|date/i);
   let nC=col(/בית ה?עסק|תיאור|פרטים|הפעולה|פעולה|description/i);if(nC<0)nC=col(/שם/);
   const deb=col(/חובה|debit/i),cre=col(/זכות|credit/i);
@@ -563,13 +563,14 @@ function parseRows(rows){
   const cell=v=>{const s=String(v??'').trim();return s?curOf(s)||(/^[A-Z]{3}$/.test(s)?s:'?'):null};
   const out=[];out.zero=0;
   for(const r of rows.slice(h+1)){
-    const date=pDate(r[dC]);if(!date)continue;let type,amount,cur;
+    const date=pDate(r[dC]);if(!date)continue;let type,amount,cur,orig;
     if(deb>=0||cre>=0){const d=num(r[deb]),c=num(r[cre]);cur=curOf(String((d>0?r[deb]:r[cre])??''))||curOf(hd[d>0?deb:cre])||'ILS';if(d>0){type='out';amount=d}else if(c>0){type='in';amount=c}else continue}
     else{let a=num(r[aC]);cur=curOf(String(r[aC]??''))||(acur>=0?cell(r[acur]):null)||curOf(hd[aC])||(oC<0&&ocur>=0?cell(r[ocur]):null)||'ILS';
       /* not charged in shekels yet: take the original sum and convert it */
       if(!a&&oC>=0&&num(r[oC])){a=num(r[oC]);cur=curOf(String(r[oC]))||(ocur>=0?cell(r[ocur]):null)||curOf(hd[oC])||'ILS'}
+      else if(a&&cur==='ILS'&&oC>=0){const o=Math.abs(num(r[oC])),c=curOf(String(r[oC]))||(ocur>=0?cell(r[ocur]):null);if(o>0&&SYM[c])orig={cur:c,oamt:r2(o),rate:Math.abs(a)/o}}
       if(a===0)out.zero++;if(!a||isNaN(a))continue;type=a<0?'in':'out';amount=Math.abs(a)}
-    out.push(impRow({type,amount,date,cur,note:clean(r[nC])}))
+    out.push(Object.assign(impRow({type,amount,date,cur,note:clean(r[nC])}),orig))
   }
   return out;
 }
@@ -587,16 +588,16 @@ async function unzip(u8){
 const colIdx=r=>{let n=0;for(const ch of r.replace(/\d+/g,''))n=n*26+ch.charCodeAt(0)-64;return n-1};
 async function readXlsx(u8){
   const f=await unzip(u8),dp=new DOMParser(),ss=[];
-  if(f['xl/sharedStrings.xml']){const d=dp.parseFromString(f['xl/sharedStrings.xml'],'application/xml');for(const si of d.getElementsByTagName('si'))ss.push([...si.getElementsByTagName('t')].map(t=>t.textContent).join(''))}
+  if(f['xl/sharedStrings.xml']){const d=dp.parseFromString(f['xl/sharedStrings.xml'],'application/xml');for(const si of d.getElementsByTagNameNS('*','si'))ss.push([...si.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join(''))}
   /* a cell formatted as $ or € carries its currency only in the format */
-  const xf=[];if(f['xl/styles.xml']){const d=dp.parseFromString(f['xl/styles.xml'],'application/xml'),nf={};for(const n of d.getElementsByTagName('numFmt'))nf[n.getAttribute('numFmtId')]=n.getAttribute('formatCode')||'';
-    for(const x of d.getElementsByTagName('cellXfs')[0]?.getElementsByTagName('xf')||[]){const c=curOf((nf[x.getAttribute('numFmtId')]||'').replace(/\[\$([^\]-]*)[^\]]*\]/g,' $1 '));xf.push(c&&c!=='ILS'?c:null)}}
+  const xf=[];if(f['xl/styles.xml']){const d=dp.parseFromString(f['xl/styles.xml'],'application/xml'),nf={};for(const n of d.getElementsByTagNameNS('*','numFmt'))nf[n.getAttribute('numFmtId')]=n.getAttribute('formatCode')||'';
+    for(const x of d.getElementsByTagNameNS('*','cellXfs')[0]?.getElementsByTagNameNS('*','xf')||[]){const c=curOf((nf[x.getAttribute('numFmtId')]||'').replace(/\[\$([^\]-]*)[^\]]*\]/g,' $1 '));xf.push(c&&c!=='ILS'?c:null)}}
   const sheets=[];
   for(const k of Object.keys(f).filter(k=>k.startsWith('xl/worksheets/')).sort()){
     const d=dp.parseFromString(f[k],'application/xml'),rows=[];
-    for(const r of d.getElementsByTagName('row')){const row=[];
-      for(const c of r.getElementsByTagName('c')){const t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0]?.textContent??'';let val;
-        if(t==='s')val=ss[+v]??'';else if(t==='inlineStr')val=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');else if(t==='str'||t==='e')val=v;else if(t==='b')val=v==='1';else{val=v===''?'':+v;const fc=v!==''&&xf[+c.getAttribute('s')];if(fc)val=val+' '+fc}
+    for(const r of d.getElementsByTagNameNS('*','row')){const row=[];
+      for(const c of r.getElementsByTagNameNS('*','c')){const t=c.getAttribute('t'),v=c.getElementsByTagNameNS('*','v')[0]?.textContent??'';let val;
+        if(t==='s')val=v===''?'':ss[+v]??'';else if(t==='inlineStr')val=[...c.getElementsByTagNameNS('*','t')].map(x=>x.textContent).join('');else if(t==='str'||t==='e')val=v;else if(t==='b')val=v==='1';else{val=v===''?'':+v;const fc=v!==''&&xf[+c.getAttribute('s')];if(fc)val=val+' '+fc}
         const ci=c.getAttribute('r')?colIdx(c.getAttribute('r')):row.length;row[ci]=val}
       const ri=+r.getAttribute('r')-1;rows[ri>=0?ri:rows.length]=Array.from(row,x=>x??'')}
     sheets.push(Array.from(rows,x=>x||[]))}
@@ -613,14 +614,15 @@ async function readSheets(f){
   if(buf[0]===0xd0&&buf[1]===0xcf)throw new Error('xls');
   return readCsv(t)}
 let PV=[],impSeq=0;
-const keyOf=t=>t.date+'|'+(t.cur?t.cur+t.oamt:t.amount)+'|'+t.type;
+/* the same charge can be known by its shekel sum, its original sum, or both */
+const keysOf=t=>[t.date+'|'+t.amount+'|'+t.type,...(t.cur?[t.date+'|'+t.cur+t.oamt+'|'+t.type]:[])];
 const impMsg=h=>{$('impOut').innerHTML=`<div class="empty">${h}</div><button type="button" id="pvClose">סגירה</button>`;$('pvClose').onclick=closeImp};
 function closeImp(){impSeq++;PV=[];$('import').hidden=true;$('impOut').innerHTML=''}
 function askPw(wrong){return new Promise(res=>{
   $('impOut').innerHTML=`<div>${wrong?'<b style="color:var(--bad)">הסיסמה לא נכונה.</b> ':''}הקובץ מוגן בסיסמה. בקבצים מהבנק ומחברות האשראי זה בדרך כלל מספר תעודת הזהות. הסיסמה משמשת רק לפתיחת הקובץ כאן ולא נשמרת.</div><form class="pwf"><input type="password" id="pwI" autocomplete="off" aria-label="סיסמת הקובץ" required><button class="primary">פתיחה</button><button type="button" id="pwX">ביטול</button></form>`;
   $('impOut').querySelector('form').onsubmit=e=>{e.preventDefault();const v=$('pwI').value;$('impOut').innerHTML='<div class="empty">פותח את הקובץ…</div>';res(v)};$('pwX').onclick=()=>{res(null);closeImp()};$('pwI').focus()})}
 /* shekel amount for every foreign row, by the rate of its own date */
-async function convert(rows){await Promise.all(rows.filter(t=>t.cur&&t.amount===null).map(async t=>{try{t.rate=await rateOf(t.cur,t.date);t.amount=r2(t.oamt*t.rate);t.fail=false}catch(e){t.fail=true}}))}
+async function convert(rows){await Promise.all(rows.filter(t=>t.cur&&t.amount===null).map(async t=>{try{t.rate=await rateOf(t.cur,t.date);t.amount=r2(t.oamt*t.rate);t.conv=true;t.fail=false}catch(e){t.fail=true}}))}
 async function readFile(f){
   if(!api){toast('הנתונים עוד נטענים, נסו שוב בעוד רגע');return}
   const q=++impSeq;PV=[];$('import').hidden=false;$('impName').textContent=f.name;$('impOut').innerHTML='<div class="empty">קורא את הקובץ…</div>';$('import').scrollIntoView({behavior:'smooth',block:'start'});
@@ -632,8 +634,8 @@ async function readFile(f){
     if(q!==impSeq)return;
     if(rows.some(t=>t.cur)){$('impOut').innerHTML='<div class="empty">ממיר מטבע חוץ לשקלים…</div>';await convert(rows)}
     if(q!==impSeq)return;
-    const have=new Set([...S.tx.values()].map(keyOf));
-    PV=rows.map(t=>({...t,dup:have.has(keyOf(t)),on:!have.has(keyOf(t))}));PV.zero=zero;PV.skipped=skipped;renderPV();
+    const have=new Set([...S.tx.values()].flatMap(keysOf));
+    PV=rows.map(t=>{const dup=keysOf(t).some(k=>have.has(k));return{...t,dup,on:!dup}});PV.zero=zero;PV.skipped=skipped;renderPV();
   }catch(e){if(q!==impSeq)return;const m=e&&e.message;
     if(m==='cancelled')closeImp();
     else if(m==='xls')impMsg('זה קובץ Excel בפורמט ישן (xls). פתחו אותו ב־Excel ושמרו בשם כ־xlsx, ואז העלו שוב.');
@@ -644,7 +646,7 @@ function renderPV(){
   const o=$('impOut');
   if(!PV.length&&PV.zero){impMsg(`בקובץ יש ${PV.zero} עסקאות, אבל כל הסכומים בו הם 0, כך שאין מה לייבא. נסו לייצא שוב מאתר חברת האשראי, למשל מהפירוט של חודש חיוב אחד, ולוודא שבקובץ רואים את הסכומים.`);return}
   if(!PV.length){impMsg('לא מצאתי בקובץ חיובים עם תאריך וסכום. נסו להוריד את הפירוט כ־Excel, או לרשום את התנועה ידנית.');return}
-  const sel=PV.filter(t=>t.on),dups=PV.filter(t=>t.dup).length,so=sel.reduce((a,t)=>a+(t.type==='out'?t.amount:0),0),open=sel.filter(t=>t.need&&!t.custom).length,fail=sel.filter(t=>t.fail).length,fxn=PV.filter(t=>t.cur&&!t.fail).length;
+  const sel=PV.filter(t=>t.on),dups=PV.filter(t=>t.dup).length,so=sel.reduce((a,t)=>a+(t.type==='out'?t.amount:0),0),open=sel.filter(t=>t.need&&!t.custom).length,fail=sel.filter(t=>t.fail).length,fxn=PV.filter(t=>t.conv&&!t.fail).length;
   o.innerHTML=`<div class="pvbar"><span><b>${PV.length}</b> תנועות בקובץ${dups?` · ${dups} כבר קיימות ולא סומנו`:''} · סומנו ${sel.length} (הוצאות ${ils(so)})</span><span style="display:flex;gap:8px"><button type="button" id="pvCancel">ביטול</button><button type="button" class="primary" id="pvGo" ${sel.length&&!open&&!fail?'':'disabled'}>ייבוא ${sel.length} תנועות</button></span></div>${open?`<div class="askn">יש ${open} תנועות שהאפליקציה לא זיהתה (מסומנות בצהוב). בחר לכל אחת קטגוריה, וליד הבחירה החלט: <b>רק הפעם</b>, או <b>תמיד</b> כדי שבפעם הבאה זה יסווג לבד.</div>`:''}
   ${PV.skipped?`<div class="askn">${PV.skipped===1?'שורה אחת':PV.skipped+' שורות'} עם תאריך לא נקראו, כי לא נמצא בהן סכום. כדאי להשוות לקובץ.</div>`:''}${fail?`<div class="askn">${fail===1?'לתנועה אחת':'ל־'+fail+' תנועות'} במטבע חוץ אין כרגע שער המרה. צריך חיבור לאינטרנט, או להוריד מהן את הסימון. <button type="button" id="pvFx">ניסיון נוסף</button></div>`:''}${fxn?`<p class="fxl">${fxn===1?'תנועה אחת במטבע חוץ הומרה':fxn+' תנועות במטבע חוץ הומרו'} לשקלים לפי השער בתאריך העסקה. חברת האשראי עשויה לגבות מעט יותר בגלל עמלה.</p>`:''}
   <div class="scroll" style="max-height:440px;overflow-y:auto"><table class="pv"><thead><tr><th></th><th>תאריך</th><th>בית עסק</th><th>סכום</th><th>קטגוריה</th></tr></thead><tbody>${PV.map((t,i)=>`<tr class="${t.dup?'dup':''}${t.need&&!t.custom&&t.on?' need':''}"><td><input type="checkbox" data-pv="${i}" ${t.on?'checked':''} aria-label="לייבא"></td><td style="white-space:nowrap">${+t.date.slice(8)}.${+t.date.slice(5,7)}.${t.date.slice(2,4)}</td><td>${esc(t.note)||'—'}${t.dup?' <small>(קיים)</small>':''}</td><td class="num" style="color:${t.type==='in'?'var(--in)':'inherit'}">${t.fail?'—':(t.type==='in'?'+':'')+(t.cur?ils2(t.amount):ils(t.amount))}${t.cur?`<br>${fxNote(t)||''}`:''}</td><td><div class="pvcat"><select data-pvc="${i}" aria-label="קטגוריה">${t.need&&!t.custom?'<option value="" selected disabled>בחר קטגוריה…</option>':''}${(t.type==='out'?OUT:IN).map(([k,n])=>`<option value="${k}" ${k===t.cat&&!(t.need&&!t.custom)?'selected':''}>${n}</option>`).join('')}</select>${t.need?`<span class="seg rsg"><button type="button" data-pva="${i}" data-v="0" aria-pressed="${!t.always}">רק הפעם</button><button type="button" data-pva="${i}" data-v="1" aria-pressed="${!!t.always}">תמיד</button></span>`:''}</div></td></tr>`).join('')}</tbody></table></div>`;
